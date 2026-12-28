@@ -4,9 +4,17 @@
 
 CardioBand aims to help people capture a short ECG recording when they feel a change in their heartbeat. A user pairs the belt once, starts a session from a phone or computer, watches the waveform and beats per minute (BPM), then saves a report to review or compare later.
 
-> **Project status** — Design and planning. This repository currently contains the specification. The app, simulator and firmware are planned. Rhythm labels are experimental and intended for wellness tracking only.
+> **Project status** — Design and planning. The app, simulator and firmware are planned. Rhythm labels are experimental and intended for wellness tracking only.
 
-[Tech stack](#tech-stack) · [Development roadmap](#development-roadmap) · [System architecture](#system-architecture) · [API and WebSocket messages](#api-and-websocket-messages) · [Planned local setup](#planned-local-setup)
+[Project documents](#project-documents) · [Tech stack](#tech-stack) · [Development roadmap](#development-roadmap) · [System architecture](#system-architecture) · [API and WebSocket messages](#api-and-websocket-messages) · [Planned local setup](#planned-local-setup)
+
+## Project documents
+
+| Document (Draft 1.0) | What it covers | Markdown | PDF |
+| --- | --- | --- | --- |
+| Software Requirements Specification (SRS) | System behavior, interface contracts and 12 acceptance tests | [Read the SRS](docs/01-SRS.md) | [SRS PDF](output/pdf/CardioBand-SRS.pdf) |
+| Product Requirements Document (PRD) | User journeys, product priorities and success measures | [Read the PRD](docs/02-PRD.md) | [PRD PDF](output/pdf/CardioBand-PRD.pdf) |
+| Step-by-step implementation plan | 29 steps across six phases, starting with a local WebSocket demo | [Read the plan](docs/03-Implementation-Plan.md) | [Plan PDF](output/pdf/CardioBand-Implementation-Plan.pdf) |
 
 ## Tech stack
 
