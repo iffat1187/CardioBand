@@ -1,124 +1,105 @@
-# CardioBand — Wireless IoT ECG & Heart-Rate Monitoring Web Platform
+# CardioBand
 
-**CardioBand** is a wireless, wearable ECG and heart-rate monitoring system that pairs a compact ESP32-based chest belt with a real-time full-stack web application. Users can activate their device via QR code, record live heart signals over WebSocket without sticky gel pads or hanging wires, generate downloadable health reports, and compare multiple historical sessions to track cardiac trends over time.
+**Wireless ECG and heart-rate monitoring with an ESP32 chest belt and a web dashboard.**
 
----
+CardioBand aims to help people capture a short ECG recording when they feel a change in their heartbeat. A user pairs the belt once, starts a session from a phone or computer, watches the waveform and beats per minute (BPM), then saves a report to review or compare later.
 
-## Tech Stack
+> **Project status** — Design and planning. This repository currently contains the specification. The app, simulator and firmware are planned. Rhythm labels are experimental and intended for wellness tracking only.
 
-- **Frontend:** React (Responsive UI for Mobile, Tablet, and Desktop), Chart.js / Recharts (Real-Time ECG Graph), `html5-qrcode` (In-App QR Scanner)
-- **Backend:** Node.js, Express.js
-- **Real-Time Communication:** WebSocket (`ws` / `Socket.IO`)
-- **Database:** MySQL
-- **Hardware / Firmware:** ESP32 (Arduino IDE), AD8232 ECG Sensor Module, `WiFiManager` Library, Elastic Heart Rate Chest Belt, 3.7V Li-Po Battery, TP4056 Charger + 5V Step-Up Boost Module, Mini Slide Switch
+[Tech stack](#tech-stack) · [Development roadmap](#development-roadmap) · [System architecture](#system-architecture) · [API and WebSocket messages](#api-and-websocket-messages) · [Planned local setup](#planned-local-setup)
 
----
+## Tech stack
 
-## Core Features & Application Flow
+| Area | Technology | Role |
+| --- | --- | --- |
+| Web app | React, Vite, JavaScript | Responsive dashboard, session controls and report history |
+| Interface | Tailwind CSS, shadcn/ui | Accessible forms, buttons, dialogs and status indicators |
+| Live ECG | HTML5 Canvas, `requestAnimationFrame` | Draw the scrolling waveform from a fixed-size sample buffer |
+| Reports | Recharts, jsPDF, jsPDF-AutoTable | Compare saved sessions and export PDF reports |
+| Device pairing | `html5-qrcode` | Scan the QR code on the belt enclosure |
+| Backend | Node.js, Express | REST API, session management and ECG processing |
+| Real-time connection | [Browser WebSocket API](https://developer.mozilla.org/en-US/docs/Web/API/WebSocket), [ws](https://github.com/websockets/ws) on Node.js, [ArduinoWebSockets](https://github.com/Links2004/arduinoWebSockets) on ESP32 | Exchange commands, device status and batches of ECG samples |
+| Accounts | JWT, bcrypt, Nodemailer | Authenticate users, hash passwords and email reset links |
+| Storage | MySQL, `mysql2` | Store accounts, device ownership, sessions and comparisons |
+| Firmware | Arduino IDE, WiFiManager, ArduinoWebSockets | Configure Wi-Fi, collect timestamped samples and report electrode contact |
+| Hardware | ESP32 DevKit V1, AD8232, elastic chest belt with dry electrodes | Capture the ECG signal without adhesive pads or hanging wires |
+| Power | 3.7 V LiPo battery, TP4056 charger, 5 V boost module, slide switch | Power the clip-on unit |
 
-### 1. User Authentication & Account Recovery
+## Development roadmap
 
-- **Registration Page:**
-  - New users create an account with the following fields:
-    - `Username` (unique)
-    - `Email`
-    - `Phone Number`
-    - `Password`
-    - `Confirm Password`
-  - Validates matching passwords and unique credentials before storing hashed passwords in MySQL.
+**First demo goal** — Start and stop a simulated recording from the browser. This lets the web and hardware teams work independently using the same [message format](#websocket-messages).
 
-- **Login Page:**
-  - Authenticates registered users using `Username` and `Password`.
-  - Includes a **Forgot Password** option directly on the login screen.
+### Phase 1 — Learn WebSocket basics
 
-- **Forgot Password Flow:**
-  1. The user enters their `Username` and submits for verification.
-  2. The backend queries MySQL to check whether the username exists.
-  3. If a match is found, the `New Password` and `Confirm Password` input fields dynamically unlock on the same page.
-  4. Once the user submits the matching new password, the database updates the password hash and redirects the user back to the **Login Page**.
+- [ ] Connect a React page to a local Node.js `ws` server.
+- [ ] Send a test message and display the server's reply.
+- [ ] Stop the server and verify that the page changes from **Connected** to **Disconnected**.
 
----
+### Phase 2 — Build a virtual ESP32
 
-### 2. One-Time Device Activation (QR Code Onboarding)
+- [ ] Create a Node.js simulator that connects as a device and waits for `START_SESSION`.
+- [ ] Stream synthetic ECG samples and test BPM values. Label the dashboard **Simulated data**.
+- [ ] Draw the trace on Canvas, show the timer and simulate a loose belt.
+- [ ] Run a 30-second recording, press **End** and verify that the stream and timer stop. Start a second session with a clean graph.
 
-- **First-Time Login:**
-  - After logging in, the system checks MySQL to see if a CardioBand device is already bound to the user's account.
-  - If no device is linked, the user is directed to the **Add Device** page.
-- **QR Code Scanning & Binding:**
-  - Clicking **Add Device** opens the browser's camera inside the web app via an embedded QR scanner (requires HTTPS in production).
-  - Scanning the QR sticker on the CardioBand enclosure extracts the device's hardcoded unique Device ID (e.g., `CB-10001`).
-  - The user confirms activation, and the backend binds that `device_id` to the user's `user_id` in MySQL.
-- **Permanent Dashboard Routing:**
-  - Once activated, the user is redirected to the **Main Dashboard**.
-  - On every subsequent login, the **Add Device** step is skipped and the user lands directly on the **Main Dashboard**.
+### Phase 3 — Build the web application
 
----
+- [ ] Add MySQL storage, registration, login and email-based password recovery.
+- [ ] Pair a device by QR code or manual ID entry and verify device ownership on the server.
+- [ ] Build the responsive dashboard and report history using test sessions.
+- [ ] Confirm that a returning user skips pairing and sees only their own records.
 
-### 3. Main Dashboard — Live Heart Rate & ECG Measurement
+### Phase 4 — Connect the physical belt
 
-The permanent home screen for authenticated users with an activated device:
+- [ ] Configure Wi-Fi with WiFiManager and authenticate the ESP32 over secure WebSocket (WSS).
+- [ ] Read the AD8232 signal and lead-off pins. Send timestamped batches in the simulator's format.
+- [ ] Replace the simulator with the ESP32 and repeat the start, stop and contact-loss tests without changing the dashboard.
 
-- **Device Connection Status:** Displays whether the user's linked CardioBand ESP32 is currently `Online` or `Offline` via WebSocket, along with belt-fit / lead-off warnings if skin contact is lost.
-- **Start Button:**
-  - Sends a `START` command over WebSocket specifically to the user's linked ESP32 device.
-  - Starts a live session timer displayed next to the control showing elapsed **Hours : Minutes : Seconds (`HH:MM:SS`)**.
-- **Real-Time ECG Graph & BPM:**
-  - Streams live electrical heart signal data from the ESP32 through the Node.js WebSocket server directly to the frontend.
-  - Renders a live moving ECG waveform graph below the controls alongside real-time BPM (Beats Per Minute).
-- **End Button:**
-  - Sends a `STOP` command to the ESP32 and freezes the session timer.
-  - Processes the recorded session and immediately displays the **Full Session Report** below the graph (duration, average/min/max BPM, rhythm status: Normal / Fast / Slow / Irregular, and ECG summary).
-  - **Auto-Save & Download:** Every completed report is automatically saved in MySQL and includes a **Download** button (PDF export).
+### Phase 5 — Analyze ECG data and generate reports
 
----
+- [ ] Filter the signal, detect R-peaks and calculate BPM on the server. Check results against annotated test recordings.
+- [ ] Exclude poor-contact samples from calculations. Report signal quality and flag sessions with insufficient data.
+- [ ] Evaluate experimental rhythm labels, save session summaries and export PDFs.
+- [ ] Compare two or more sessions and verify that a saved comparison survives deletion of a source report.
 
-### 4. All Reports (History & Management)
+### Phase 6 — Test security and reliability before deployment
 
-A dedicated section displaying every saved report for the logged-in user:
+- [ ] Add connection health checks, automatic reconnection and recovery of interrupted sessions.
+- [ ] Test with two accounts and two devices. Verify that neither user can control the other belt, receive its stream or access its reports.
+- [ ] Verify HTTPS, WSS, certificate validation, token expiry and device authentication in staging.
+- [ ] Test on mobile and desktop, including camera denial, Wi-Fi loss and device replacement, then deploy.
 
-- **Chronological History:** Lists all past reports from oldest to most recent (with exact recording date, time, duration, average BPM, and status).
-- **View Report:** Open any report to inspect its full details and recorded ECG summary.
-- **Download Report:** Export any saved report for offline viewing or sharing with a doctor.
-- **Delete Report:** Permanently remove any unwanted individual or comparison report from both the UI and MySQL.
-
----
-
-### 5. Multi-Report Comparison
-
-Built directly into the **All Reports** section to track cardiac progress over time:
-
-- **Flexible Multi-Select:** Users can select **2, 3, 4, or any number of reports** using checkboxes.
-- **Generate Comparison Report:** Clicking **Compare Selected** generates a brand-new **Comparison Report** summarizing side-by-side metrics across all selected dates/times (BPM trends, resting vs. elevated episodes, rhythm stability, and duration comparisons).
-- **Persistent & Downloadable:**
-  - Automatically saved as a new record in MySQL so it can be revisited later.
-  - Includes a **Download** option (PDF export) and a **Delete** option.
-
----
-
-## Hardware-to-Website Connection Flow
+## System architecture
 
 ```text
-[Elastic Chest Belt + AD8232 Sensor]
-                │
-                ▼
-     [ESP32 Dev Board (Wi-Fi)]  ──► WiFiManager Setup Portal (First-time Wi-Fi config)
-                │
-                │  WebSocket (Device registers with hardcoded Device ID, e.g., CB-10001)
-                ▼
-  [Node.js + Express + WebSocket Server] ◄──► [MySQL Database]
-                │
-                │  WebSocket (Isolated channel routed strictly to bound user_id)
-                ▼
-       [React Web Dashboard]
+[AD8232 + ESP32]  or  [Node.js simulator]
+                   ↕  WebSocket
+          [Node.js + Express + ws]  ↔  [MySQL]
+                   ↕  REST + WebSocket
+             [React dashboard]
 ```
 
-1. **ESP32 Wi-Fi Provisioning:** On initial power-up without saved credentials, the ESP32 creates a temporary setup hotspot (`CardioBand_Setup`) via `WiFiManager`. The user enters their Wi-Fi credentials once; the ESP32 saves them in flash memory and connects to the internet automatically on future startups.
-2. **Channel Isolation:** Once online, the ESP32 connects to the Node.js WebSocket server and registers under its hardcoded Device ID (`CB-10001`).
-3. **Command & Stream Routing:** When the logged-in user clicks **Start**, the backend verifies ownership in MySQL, routes `START` exclusively to that device's WebSocket channel, and forwards incoming ECG packets solely to that user's browser session.
+Both the browser and the belt connect to the Node.js server. All three use standard WebSocket messages. Using one protocol avoids a [Socket.IO compatibility issue](https://socket.io/docs/v4/) with plain WebSocket clients.
 
----
+| Channel | Responsibilities |
+| --- | --- |
+| REST over HTTPS | Accounts, device pairing, report history, deletion and comparison |
+| Secure WebSocket (WSS) | Start and stop commands, device status, contact warnings, ECG batches and live BPM |
 
-## MySQL Database Schema
+The server checks ownership before routing each command or subscription. MySQL stores completed reports. The live trace goes directly from the server to the authorized browser.
+
+## User experience
+
+1. **Create an account.** Register with a unique username, email, phone number and confirmed password. Sign in with a username and password. For recovery, request an expiring, single-use link by email.
+2. **Pair the belt once.** Scan the enclosure's QR code or enter the device ID manually. Verify possession of the belt before linking it to the account. Returning users go straight to the dashboard. Account settings allow replacement of a belt.
+3. **Record a session.** Check the device status and press **Start**. Watch the elapsed time (`HH:MM:SS`), live ECG and BPM. If contact is lost, the dashboard asks the user to adjust the belt and pauses BPM updates.
+4. **Review the report.** Press **End** to stop streaming and save the session automatically. The report shows duration, signal quality, average/minimum/maximum BPM, an ECG strip and an experimental rhythm label when enough usable data exists.
+5. **Manage history.** Browse dated reports, switch between oldest and newest first, open details, download a PDF or confirm deletion.
+6. **Compare sessions.** Select at least two reports to see BPM trends, duration and rhythm summaries side by side. Save a snapshot of the compared metrics so the comparison remains available even if a source report is deleted.
+
+## MySQL database schema
+
+The following draft covers the main application records. Password reset tokens and device credentials need separate secure storage before authentication is implemented.
 
 ```sql
 CREATE DATABASE IF NOT EXISTS cardioband_db;
@@ -148,10 +129,12 @@ CREATE TABLE reports (
   started_at DATETIME NOT NULL,
   ended_at DATETIME NOT NULL,
   duration_seconds INT NOT NULL,
-  avg_bpm INT NOT NULL,
-  min_bpm INT NOT NULL,
-  max_bpm INT NOT NULL,
-  rhythm_status ENUM('Normal', 'Fast', 'Slow', 'Irregular') NOT NULL,
+  avg_bpm INT NULL,
+  min_bpm INT NULL,
+  max_bpm INT NULL,
+  rhythm_status ENUM('Normal', 'Fast', 'Slow', 'Irregular') NULL,
+  signal_quality_percent DECIMAL(5,2) NULL,
+  is_partial BOOLEAN NOT NULL DEFAULT FALSE,
   ecg_data JSON NOT NULL,
   summary TEXT,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -169,9 +152,7 @@ CREATE TABLE comparison_reports (
 );
 ```
 
----
-
-## API & WebSocket Endpoints
+## API and WebSocket messages
 
 ### REST API
 
@@ -179,40 +160,58 @@ CREATE TABLE comparison_reports (
 | :--- | :--- | :--- |
 | `POST` | `/api/auth/register` | Register a new user (`username`, `email`, `phone`, `password`) |
 | `POST` | `/api/auth/login` | Authenticate user and return session token + device activation status |
-| `POST` | `/api/auth/verify-username` | Check if `username` exists in MySQL for Forgot Password flow |
-| `POST` | `/api/auth/reset-password` | Update password for verified username |
-| `POST` | `/api/devices/activate` | Bind scanned `device_id` to the logged-in user |
+| `POST` | `/api/auth/forgot-password` | Request a single-use email reset link with a generic response |
+| `POST` | `/api/auth/reset-password` | Validate and consume the reset token and update the password hash |
+| `POST` | `/api/devices/activate` | Verify the pairing request and bind the device to the logged-in user |
 | `GET` | `/api/devices/me` | Fetch the user's bound device details |
+| `DELETE` | `/api/devices/me` | Unlink the current belt before pairing a replacement |
 | `GET` | `/api/reports` | Fetch all saved reports for the logged-in user |
 | `GET` | `/api/reports/:id` | Fetch full details of a single report |
-| `POST` | `/api/reports` | Save a newly completed measurement report |
+| `POST` | `/api/reports` | Save a recovered session from the user's buffered data if it was not already saved |
 | `DELETE` | `/api/reports/:id` | Delete a specific report |
 | `GET` | `/api/comparisons` | Fetch all saved multi-report comparison reports |
+| `GET` | `/api/comparisons/:id` | Fetch a saved comparison snapshot |
 | `POST` | `/api/comparisons` | Generate and save a comparison report from selected report IDs |
 | `DELETE` | `/api/comparisons/:id` | Delete a saved comparison report |
 
-### WebSocket Events
+### WebSocket messages
 
-| Direction | Event / Type | Payload | Purpose |
-| :--- | :--- | :--- | :--- |
-| ESP32 -> Server | `DEVICE_REGISTER` | `{ deviceId }` | Registers the ESP32 online under its channel |
-| Client -> Server | `CLIENT_SUBSCRIBE` | `{ token }` | Authenticates browser and subscribes to bound device |
-| Client -> Server -> ESP32 | `START_SESSION` | `{ deviceId }` | Starts ECG signal streaming from ESP32 |
-| ESP32 -> Server -> Client | `ECG_DATA` | `{ deviceId, value, bpm, leadOff, ts }` | Streams real-time ECG waveform and BPM |
-| Client -> Server -> ESP32 | `STOP_SESSION` | `{ deviceId }` | Stops streaming and triggers report generation |
+The browser and device each open a connection to the same server. Authenticate the browser with a user token and the ESP32 with a separate per-device credential. The printed ID (for example, `CB-10001`) identifies the belt. It cannot prove device identity on its own.
 
----
+| Message | Direction | Purpose |
+| --- | --- | --- |
+| `DEVICE_REGISTER` | Device → server | Authenticate a device and associate it with its connection |
+| `CLIENT_SUBSCRIBE` | Browser → server | Authenticate the user and subscribe to their paired device |
+| `DEVICE_STATUS` | Server → browser | Show whether the paired device is online or offline |
+| `START_SESSION` | Browser → server → device | Begin a new recording for the verified owner |
+| `ECG_DATA` | Device → server → browser | Send a batch of samples and contact status. The server adds calculated BPM when available |
+| `STOP_SESSION` | Browser → server → device | Stop sampling and let the server finalize and save the report |
 
-## Project Structure
+**Example exchange** — Each line represents one separate JSON message. The middle line is a simulated device packet.
+
+```jsonl
+{"type":"START_SESSION","deviceId":"CB-10001"}
+{"type":"ECG_DATA","deviceId":"CB-10001","seq":0,"tsMs":0,"sampleRateHz":250,"samples":[2010,2045,2150,2080,2020],"leadOff":false}
+{"type":"STOP_SESSION","deviceId":"CB-10001"}
+```
+
+- **Device** — Number batches with `seq` and timestamp the first sample in milliseconds since the session began (`tsMs`). At the example rate of 250 samples per second, five samples cover 20 ms. Test batches of 20–40 ms and tune them on the hardware.
+- **Server** — Use sample timing to calculate BPM. Flag gaps in the sequence, exclude batches with `leadOff: true` and send `bpm: null` when the reading is unavailable.
+- **Browser** — Keep a bounded buffer of recent samples in a React `useRef`. Draw the waveform on Canvas with `requestAnimationFrame` and update the BPM text separately. Use Recharts for saved trends.
+
+For implementation guidance, see the OWASP guides on [WebSocket security](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html) and [password recovery](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html).
+
+## Planned project structure
 
 ```text
 cardioband/
-├── client/                     
+├── client/
 │   ├── src/
 │   │   ├── pages/
 │   │   │   ├── Register.jsx
 │   │   │   ├── Login.jsx
 │   │   │   ├── ForgotPassword.jsx
+│   │   │   ├── ResetPassword.jsx
 │   │   │   ├── AddDevice.jsx
 │   │   │   ├── Dashboard.jsx
 │   │   │   └── AllReports.jsx
@@ -227,7 +226,7 @@ cardioband/
 │   │   │   └── websocket.js
 │   │   └── App.jsx
 │   └── package.json
-├── server/                     
+├── server/
 │   ├── config/
 │   │   └── db.js
 │   ├── routes/
@@ -235,78 +234,73 @@ cardioband/
 │   │   ├── deviceRoutes.js
 │   │   ├── reportRoutes.js
 │   │   └── comparisonRoutes.js
+│   ├── services/
+│   │   ├── ecgAnalysis.js
+│   │   └── reports.js
 │   ├── websocket/
 │   │   └── wsServer.js
 │   ├── middleware/
 │   │   └── authMiddleware.js
 │   ├── server.js
 │   └── package.json
-├── firmware/                   
+├── simulator/
+│   ├── virtualEsp32.js
+│   └── package.json
+├── firmware/
 │   └── cardioband_esp32.ino
 └── README.md
 ```
 
----
+## Planned local setup
 
-## Local Setup & Installation
+These instructions describe the intended project layout once the code is added. For phases 1 and 2, start with the browser, server and simulator on one computer. Use synthetic data only. Add MySQL in phase 3 and the belt in phase 4.
 
-### 1. Database Setup
+### 1. Run the local components
 
-1. Start your MySQL server and execute the SQL schema provided above.
-2. Seed your hardcoded Device ID into the `devices` table:
+From the repository root, open a separate terminal for each component. The planned `dev` scripts will start each process.
 
-```sql
-INSERT INTO devices (device_id) VALUES ('CB-10001');
-```
+| Component | Directory | Commands |
+| --- | --- | --- |
+| Node.js API and WebSocket server | `server/` | `cd server`, then `npm install` and `npm run dev` |
+| React dashboard | `client/` | `cd client`, then `npm install` and `npm run dev` |
+| Virtual ESP32 | `simulator/` | `cd simulator`, then `npm install` and `npm run dev` |
 
-### 2. Backend Setup (`server/`)
-
-```bash
-cd server
-npm install
-```
-
-Create a `.env` file inside `server/`:
-
-```env
-PORT=5000
-DB_HOST=localhost
-DB_USER=root
-DB_PASSWORD=your_mysql_password
-DB_NAME=cardioband_db
-JWT_SECRET=your_jwt_secret_key
-```
-
-Run the backend server:
-
-```bash
-npm run dev
-```
-
-### 3. Frontend Setup (`client/`)
-
-```bash
-cd client
-npm install
-```
-
-Create a `.env` file inside `client/`:
+Use port `5000` for the local server. The dashboard's planned `client/.env` contains only public connection settings.
 
 ```env
 VITE_API_URL=http://localhost:5000/api
 VITE_WS_URL=ws://localhost:5000
 ```
 
-Run the frontend application:
+Use the same local WebSocket URL for the simulator. Reserve unencrypted loopback connections for synthetic testing. Use HTTPS and WSS for real recordings and deployed environments.
 
-```bash
-npm run dev
+### 2. Add persistence and accounts
+
+Run the [draft schema](#mysql-database-schema) in MySQL. Register a test device for the simulator.
+
+```sql
+INSERT INTO devices (device_id) VALUES ('CB-10001');
 ```
 
-### 4. ESP32 Firmware Setup (`firmware/`)
+Configure the backend in `server/.env`. Supply local values for the blank fields and keep credentials out of Git and the browser bundle.
 
-1. Open `firmware/cardioband_esp32.ino` in the **Arduino IDE**.
-2. Install the required libraries: `WiFiManager` (by tzapu) and `WebSockets` (by Markus Sattler).
-3. Set the backend WebSocket host URL and hardcoded `deviceID` (`CB-10001`).
+```env
+PORT=5000
+DB_HOST=localhost
+DB_USER=cardioband_app
+DB_PASSWORD=
+DB_NAME=cardioband_db
+JWT_SECRET=
+SMTP_HOST=
+SMTP_PORT=
+SMTP_USER=
+SMTP_PASS=
+```
+
+### 3. Switch to the ESP32
+
+1. Stop the simulator before connecting the physical device with the same test ID.
+2. Open `firmware/cardioband_esp32.ino` in Arduino IDE. Install WiFiManager by tzapu and WebSockets by Markus Sattler.
+3. Configure a WSS endpoint reachable from the ESP32, verify the server certificate and provision the device ID and its own credential. On the ESP32, `localhost` refers to the board itself.
 4. Select **ESP32 Dev Module** and upload the firmware.
-5. Power on the device, connect to the `CardioBand_Setup` Wi-Fi hotspot from your phone, and enter your local Wi-Fi credentials.
+5. On first power-up, join the `CardioBand_Setup` Wi-Fi hotspot and enter the local Wi-Fi credentials. Confirm that the dashboard shows the paired device as **Online**.
