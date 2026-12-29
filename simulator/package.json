@@ -1,0 +1,13 @@
+{
+  "name": "cardioband-simulator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node virtualEsp32.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  }
+}

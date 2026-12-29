@@ -1,0 +1,13 @@
+{
+  "name": "cardioband",
+  "private": true,
+  "workspaces": ["server", "simulator", "client"],
+  "scripts": {
+    "dev:server": "npm run dev -w server",
+    "dev:simulator": "npm run dev -w simulator",
+    "dev:client": "npm run dev -w client",
+    "build": "npm run build -w client",
+    "test": "npm test --workspaces"
+  },
+  "engines": { "node": ">=22.12" }
+}
