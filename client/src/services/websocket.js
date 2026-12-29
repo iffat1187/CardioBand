@@ -1,7 +1,7 @@
 const RETRY_MS = [500, 1000, 2000, 4000, 8000];
 
 /** Keeps one connection to the server open and subscribed to one belt. */
-export function connectToBelt({ url, deviceId, onOpen, onClose, onMessage }) {
+export function connectToBelt({ url, deviceId, token, onOpen, onClose, onMessage }) {
   let socket;
   let retryTimer;
   let attempts = 0;
@@ -12,7 +12,7 @@ export function connectToBelt({ url, deviceId, onOpen, onClose, onMessage }) {
     socket = current;
     current.onopen = () => {
       attempts = 0;
-      current.send(JSON.stringify({ type: "CLIENT_SUBSCRIBE", deviceId }));
+      current.send(JSON.stringify({ type: "CLIENT_SUBSCRIBE", deviceId, token }));
       onOpen();
     };
     current.onmessage = (event) => onMessage(JSON.parse(event.data));

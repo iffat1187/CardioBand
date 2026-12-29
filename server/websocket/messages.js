@@ -2,12 +2,15 @@ export const DEVICE_ID = /^CB-\d{5}$/;
 
 const isId = (v) => typeof v === "string" && v.length > 0 && v.length <= 64;
 const isDevice = (v) => typeof v === "string" && DEVICE_ID.test(v);
+const isSecret = (v) => typeof v === "string" && v.length > 0 && v.length <= 1000;
 const isCount = (v) => Number.isInteger(v) && v >= 0;
 const isSample = (v) => Number.isInteger(v) && v >= 0 && v <= 4095; // ESP32 12-bit ADC
 
 const validators = {
-  // This build runs without authentication, so it accepts simulated belts only.
-  DEVICE_REGISTER: (m) => isDevice(m.deviceId) && m.source === "simulated" && typeof m.leadOff === "boolean",
+  DEVICE_REGISTER: (m) =>
+    isDevice(m.deviceId) && isSecret(m.deviceKey) &&
+    (m.source === "simulated" || m.source === "belt") &&
+    typeof m.leadOff === "boolean",
   DEVICE_STATUS: (m) => typeof m.leadOff === "boolean",
   SESSION_STARTED: (m) => isId(m.sessionId),
   SESSION_STOPPED: (m) => isId(m.sessionId) && Number.isInteger(m.lastSeq) && m.lastSeq >= -1,
@@ -19,7 +22,7 @@ const validators = {
     Array.isArray(m.samples) && m.samples.length >= 1 && m.samples.length <= 100 &&
     m.samples.every(isSample) &&
     typeof m.leadOff === "boolean",
-  CLIENT_SUBSCRIBE: (m) => isDevice(m.deviceId),
+  CLIENT_SUBSCRIBE: (m) => isDevice(m.deviceId) && isSecret(m.token),
   START_SESSION: (m) => isDevice(m.deviceId) && isId(m.requestId),
   STOP_SESSION: (m) => isDevice(m.deviceId) && isId(m.sessionId),
 };

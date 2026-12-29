@@ -13,10 +13,10 @@ export class EcgBuffer {
     this.version++;
   }
 
-  push({ tsMs, sampleRateHz, samples, leadOff }) {
+  push({ tsMs, sampleRateHz, samples, leadOff, gapMs = 0 }) {
     const stepMs = 1000 / sampleRateHz;
-    // Missing data starts where the previous batch ended, even once that is trimmed.
-    const gapStartMs = this.endMs;
+    // The server decides what is a gap, because a belt's clock is never exact.
+    const gapStartMs = tsMs - gapMs;
     this.endMs = tsMs + samples.length * stepMs;
     this.batches.push({ gapStartMs, startMs: tsMs, endMs: this.endMs, stepMs, samples, leadOff });
     while (this.batches[0].startMs < this.endMs - WINDOW_MS) this.batches.shift();

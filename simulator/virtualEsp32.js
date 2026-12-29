@@ -1,8 +1,18 @@
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { VirtualBelt } from "./virtualBelt.js";
+
+const envFile = fileURLToPath(new URL(".env", import.meta.url));
+if (existsSync(envFile)) process.loadEnvFile(envFile);
+if (!process.env.DEVICE_KEY) {
+  console.error("This belt has no key yet. Run: npm run setup");
+  process.exit(1);
+}
 
 const belt = new VirtualBelt({
   url: process.env.WS_URL ?? "ws://127.0.0.1:5000",
   deviceId: process.env.DEVICE_ID ?? "CB-10001",
+  deviceKey: process.env.DEVICE_KEY,
   log: (text) => console.log(text),
 });
 

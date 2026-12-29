@@ -5,8 +5,8 @@ const RETRY_MS = [1000, 2000, 4000, 8000];
 
 /** Behaves like the ESP32: connects out, waits for commands and streams batches. */
 export class VirtualBelt {
-  constructor({ url, deviceId, log = () => {} }) {
-    Object.assign(this, { url, deviceId, log });
+  constructor({ url, deviceId, deviceKey, log = () => {} }) {
+    Object.assign(this, { url, deviceId, deviceKey, log });
     this.leadOff = false;
     this.session = null;
     this.skipBatches = 0;
@@ -18,7 +18,13 @@ export class VirtualBelt {
     const socket = new WebSocket(this.url);
     this.socket = socket;
     socket.on("open", () => {
-      this.#send({ type: "DEVICE_REGISTER", deviceId: this.deviceId, source: "simulated", leadOff: this.leadOff });
+      this.#send({
+        type: "DEVICE_REGISTER",
+        deviceId: this.deviceId,
+        deviceKey: this.deviceKey,
+        source: "simulated",
+        leadOff: this.leadOff,
+      });
     });
     socket.on("message", (data) => this.#handle(JSON.parse(data.toString())));
     socket.on("error", (error) => this.log(`Connection problem: ${error.code ?? error.message}`));
@@ -71,7 +77,7 @@ export class VirtualBelt {
         break;
       case "ERROR":
         this.log(`Server: ${message.message}`);
-        if (message.code === "DEVICE_ALREADY_CONNECTED" || message.code === "UNKNOWN_DEVICE") this.closed = true;
+        if (message.code === "DEVICE_ALREADY_CONNECTED" || message.code === "DEVICE_REFUSED") this.closed = true;
         break;
     }
   }

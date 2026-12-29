@@ -1,14 +1,14 @@
 import { useEffect, useRef } from "react";
 import { WINDOW_MS } from "../services/ecgBuffer.js";
+import { traceRange } from "../services/trace.js";
 
-const ADC_MIN = 1500;
-const ADC_MAX = 3400;
-
+// Fits the visible samples, so that a weak or strong signal fills the chart.
 function draw(ctx, width, height, buffer) {
+  const [low, high] = traceRange(buffer.batches.filter((batch) => !batch.leadOff));
   const endMs = Math.max(WINDOW_MS, buffer.endMs);
   const startMs = endMs - WINDOW_MS;
   const x = (tMs) => ((tMs - startMs) / WINDOW_MS) * width;
-  const y = (value) => height - ((value - ADC_MIN) / (ADC_MAX - ADC_MIN)) * height;
+  const y = (value) => height - ((value - low) / (high - low)) * height;
 
   ctx.fillStyle = "#0f172a";
   ctx.fillRect(0, 0, width, height);
