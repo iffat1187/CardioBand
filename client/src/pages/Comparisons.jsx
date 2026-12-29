@@ -15,7 +15,7 @@ export default function Comparisons() {
             <li key={item.id}>
               <Card>
                 <TextLink to={`/comparisons/${item.id}`}>{item.title}</TextLink>
-                <p className="mt-1 text-sm text-slate-600">Saved {formatDate(item.createdAt)}</p>
+                <p className="mt-1 text-sm text-ink-muted">Saved {formatDate(item.createdAt)}</p>
               </Card>
             </li>
           ))}

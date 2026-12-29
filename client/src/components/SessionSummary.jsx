@@ -12,7 +12,7 @@ export default function SessionSummary({ result, onRetrySave }) {
           {saveState === "saved" && <><span>✓ Saved</span><TextLink to={`/reports/${reportId}`}>Open report</TextLink></>}
           {saveState === "failed" && (
             <>
-              <span className="font-medium text-red-800">! Not saved</span>
+              <span className="font-medium text-danger">! Not saved</span>
               <Button variant="secondary" onClick={() => onRetrySave(summary.sessionId)}>Retry</Button>
             </>
           )}

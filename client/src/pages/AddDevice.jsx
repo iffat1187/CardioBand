@@ -40,7 +40,7 @@ export default function AddDevice() {
       <h1 className="text-2xl font-semibold">Add your belt</h1>
       <ol className="flex gap-5 text-sm">
         {STEPS.map((label, index) => (
-          <li key={label} aria-current={index === step ? "step" : undefined} className={index === step ? "font-semibold text-teal-800" : "text-slate-600"}>
+          <li key={label} aria-current={index === step ? "step" : undefined} className={index === step ? "font-semibold text-link" : "text-ink-muted"}>
             {index + 1}. {label}
           </li>
         ))}
@@ -63,7 +63,7 @@ export default function AddDevice() {
           ) : (
             <Button onClick={() => { setProblem(null); setScanning(true); }}>Scan the QR code</Button>
           )}
-          <form className="space-y-3 border-t border-slate-200 pt-5" onSubmit={(event) => { event.preventDefault(); check(form.values.deviceId); }}>
+          <form className="space-y-3 border-t border-line pt-5" onSubmit={(event) => { event.preventDefault(); check(form.values.deviceId); }}>
             <Field label="Or enter the belt ID" placeholder="CB-10001" autoComplete="off" required hint="Printed on the belt" {...form.field("deviceId")} />
             <Button type="submit" variant="secondary">Continue</Button>
           </form>

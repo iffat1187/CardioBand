@@ -80,7 +80,7 @@ export default function EcgLiveChart({ buffer, description }) {
   return (
     <figure>
       <canvas ref={canvasRef} role="img" aria-label={description} className="block h-72 w-full rounded-lg" />
-      <figcaption className="mt-2 flex flex-wrap justify-between gap-x-6 gap-y-1 text-sm text-slate-600">
+      <figcaption className="mt-2 flex flex-wrap justify-between gap-x-6 gap-y-1 text-sm text-ink-muted">
         <span>Last 10 seconds, brighter lines 1 second apart</span>
         <span>
           <span aria-hidden="true" className="mr-1.5 inline-block size-3 rounded-sm bg-amber-400 align-[-1px]" />

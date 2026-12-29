@@ -8,7 +8,7 @@ export default function ReportFacts({ report }) {
       <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
         {reportRows(report).map(([label, value]) => (
           <div key={label}>
-            <dt className="text-sm text-slate-600">{label}</dt>
+            <dt className="text-sm text-ink-muted">{label}</dt>
             <dd className="font-medium tabular-nums">{value}</dd>
           </div>
         ))}
