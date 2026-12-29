@@ -10,7 +10,11 @@ const ERRORS = {
   UNKNOWN_TYPE: "The message type is not supported.",
   NOT_ALLOWED: "This connection cannot send that message.",
   INVALID_FIELDS: "The message has missing or invalid fields.",
-  UNKNOWN_DEVICE: "This belt is not set up on the server.",
+  DEVICE_REFUSED: "The belt ID or key is wrong.",
+  LOGIN_REQUIRED: "Your login has expired. Log in again.",
+  NOT_PAIRED: "This belt is not linked to your account.",
+  SERVER_ERROR: "Something went wrong. Try again.",
+  SAVE_FAILED: "The recording could not be saved.",
   DEVICE_ALREADY_CONNECTED: "A belt with this ID is already connected.",
   DEVICE_OFFLINE: "Belt offline. Check power and Wi-Fi.",
   DEVICE_BUSY: "The belt is already recording.",
@@ -20,34 +24,52 @@ const ERRORS = {
   NO_DATA: "The recording ended before any data arrived.",
 };
 
-export function attachWebSocketServer(httpServer, options = {}) {
+// Finished recordings that the database has not accepted, kept for a retry.
+const MAX_UNSAVED = 20;
+
+/**
+ * `store` connects this file to the database:
+ *   verifyKey(deviceId, key), ownerOf(deviceId), authenticate(token), saveReport(recording)
+ */
+export function attachWebSocketServer(httpServer, options) {
   const {
-    deviceIds = ["CB-10001"],
+    store,
+    allowedOrigins = [],
     startTimeoutMs = 5000,
     stopTimeoutMs = 5000,
     heartbeatMs = 5000,
+    helloTimeoutMs = 10_000,
+    maxRecordingMs = 30 * 60 * 1000,
   } = options;
 
-  const devices = new Map(
-    deviceIds.map((id) => [id, {
-      id,
-      socket: null,
-      source: null,
-      leadOff: false,
-      state: "idle", // idle | starting | recording | stopping
-      recording: null,
-      requestId: null,
-      timer: null,
-      lastSummary: null,
-      subscribers: new Set(),
-    }]),
-  );
+  const unsaved = new Map(); // sessionId -> { userId, summary, trace }
+
+  const devices = new Map(); // filled as belts and browsers connect
+
+  function deviceFor(id) {
+    if (!devices.has(id)) {
+      devices.set(id, {
+        id,
+        socket: null,
+        source: null,
+        leadOff: false,
+        state: "idle", // idle | starting | recording | stopping
+        recording: null,
+        requestId: null,
+        timer: null,
+        last: null, // { userId, summary, reportId, saveState }
+        subscribers: new Set(),
+      });
+    }
+    return devices.get(id);
+  }
 
   const wss = new WebSocketServer({
     server: httpServer,
     maxPayload: 16 * 1024,
-    // Belts send no Origin header. Any web page that is not local is refused.
-    verifyClient: ({ origin }) => !origin || LOCAL_ORIGIN.test(origin),
+    // Belts send no Origin header. Browsers always do.
+    verifyClient: ({ origin, req }) =>
+      !origin || LOCAL_ORIGIN.test(origin) || allowedOrigins.includes(origin) || isSameHost(origin, req),
   });
 
   function send(socket, message) {
@@ -62,6 +84,12 @@ export function attachWebSocketServer(httpServer, options = {}) {
     const text = JSON.stringify(message);
     for (const socket of device.subscribers) {
       if (socket.readyState === WebSocket.OPEN) socket.send(text);
+    }
+  }
+
+  function broadcastTo(device, userId, message) {
+    for (const socket of device.subscribers) {
+      if (socket.user.id === userId) send(socket, message);
     }
   }
 
@@ -111,28 +139,60 @@ export function attachWebSocketServer(httpServer, options = {}) {
     if (recording.sampleCount === 0) {
       broadcastError(device, "NO_DATA", { sessionId: recording.sessionId });
     } else {
-      device.lastSummary = recording.summary({ partial, reason });
-      broadcast(device, { type: "SESSION_SUMMARY", summary: device.lastSummary });
+      const summary = recording.summary({ partial, reason });
+      const { userId, trace } = recording;
+      device.last = { userId, summary, reportId: null, saveState: "saving" };
+      broadcastTo(device, userId, { type: "SESSION_SUMMARY", ...resultFor(device, userId) });
+      unsaved.set(summary.sessionId, { userId, summary, trace, deviceId: device.id });
+      if (unsaved.size > MAX_UNSAVED) unsaved.delete(unsaved.keys().next().value);
+      save(summary.sessionId).catch(() => {}); // already reported to the browser
     }
     broadcastStatus(device);
   }
 
+  function resultFor(device, userId) {
+    if (device.last?.userId !== userId) return null;
+    const { summary, reportId, saveState } = device.last;
+    return { summary, reportId, saveState };
+  }
+
+  async function save(sessionId) {
+    const { deviceId, ...recording } = unsaved.get(sessionId);
+    const device = devices.get(deviceId);
+    const isLast = () => device.last?.summary.sessionId === sessionId;
+    try {
+      const reportId = await store.saveReport(recording);
+      unsaved.delete(sessionId);
+      if (isLast()) Object.assign(device.last, { reportId, saveState: "saved" });
+      broadcastTo(device, recording.userId, { type: "REPORT_READY", sessionId, reportId });
+      return reportId;
+    } catch (error) {
+      console.error(`Saving recording ${sessionId} failed: ${error.code ?? error.message}`);
+      if (isLast()) device.last.saveState = "failed";
+      broadcastTo(device, recording.userId, { type: "ERROR", code: "SAVE_FAILED", message: ERRORS.SAVE_FAILED, sessionId });
+      throw error;
+    }
+  }
+
   // --- Messages from the belt ---
 
-  function registerDevice(socket, message) {
-    const device = devices.get(message.deviceId);
-    const refusal = !device ? "UNKNOWN_DEVICE" : device.socket ? "DEVICE_ALREADY_CONNECTED" : null;
-    if (refusal) {
-      sendError(socket, refusal);
-      socket.close(1008, refusal);
-      return;
-    }
+  async function registerDevice(socket, message) {
+    if (!(await store.verifyKey(message.deviceId, message.deviceKey))) return refuse(socket, "DEVICE_REFUSED");
+    if (socket.readyState !== WebSocket.OPEN) return;
+    const device = deviceFor(message.deviceId);
+    if (device.socket) return refuse(socket, "DEVICE_ALREADY_CONNECTED");
+    clearTimeout(socket.helloTimer);
     Object.assign(socket, { role: "device", device });
     device.socket = socket;
     device.source = message.source;
     device.leadOff = message.leadOff;
     send(socket, { type: "DEVICE_REGISTERED", deviceId: device.id });
     broadcastStatus(device);
+  }
+
+  function refuse(socket, code) {
+    sendError(socket, code);
+    socket.close(1008, code);
   }
 
   function setContact(device, leadOff) {
@@ -162,6 +222,8 @@ export function attachWebSocketServer(httpServer, options = {}) {
       const { recording, state } = device;
       if (state !== "recording" && state !== "stopping") return;
       if (recording.sessionId !== message.sessionId) return;
+      const wallMs = Date.now() - recording.startedAt.getTime();
+      if (message.tsMs > wallMs + 10_000) return; // not a time since the session began
       const result = recording.addBatch(message);
       if (!result) return;
       setContact(device, message.leadOff);
@@ -172,7 +234,9 @@ export function attachWebSocketServer(httpServer, options = {}) {
         sessionId: recording.sessionId,
         seq, tsMs, sampleRateHz, samples, leadOff,
         bpm: result.bpm,
+        gapMs: result.gapMs,
       });
+      if (state === "recording" && recording.endMs >= maxRecordingMs) stopRecording(device, "time_limit");
     },
 
     SESSION_STOPPED(device, { sessionId, lastSeq }) {
@@ -181,7 +245,7 @@ export function attachWebSocketServer(httpServer, options = {}) {
       device.recording.closeAt(lastSeq);
       // A belt that stops without being asked has cut the recording short.
       const asked = device.state === "stopping";
-      finalize(device, { partial: !asked, reason: asked ? null : "device_stopped" });
+      finalize(device, { partial: !asked, reason: asked ? device.stopReason : "device_stopped" });
     },
   };
 
@@ -201,18 +265,24 @@ export function attachWebSocketServer(httpServer, options = {}) {
 
   // --- Messages from the browser ---
 
-  function subscribe(socket, { deviceId }) {
-    const device = devices.get(deviceId);
-    if (!device) return sendError(socket, "UNKNOWN_DEVICE");
-    if (socket.device && socket.device !== device) return sendError(socket, "NOT_ALLOWED");
-    Object.assign(socket, { role: "browser", device });
+  async function subscribe(socket, { deviceId, token }) {
+    const user = await store.authenticate(token);
+    if (!user) return refuse(socket, "LOGIN_REQUIRED");
+    if ((await store.ownerOf(deviceId)) !== user.id) return refuse(socket, "NOT_PAIRED");
+    if (socket.readyState !== WebSocket.OPEN) return;
+    clearTimeout(socket.helloTimer);
+    const device = deviceFor(deviceId);
+    Object.assign(socket, { role: "browser", device, user });
+    socket.expiryTimer = setTimeout(() => refuse(socket, "LOGIN_REQUIRED"), user.expiresAt - Date.now());
     device.subscribers.add(socket);
-    // lastSummary lets a browser that lost its connection find the result.
-    send(socket, { ...statusOf(device), lastSummary: device.lastSummary });
+    // lastResult lets a browser that lost its connection find the recording.
+    send(socket, { ...statusOf(device), lastResult: resultFor(device, user.id) });
   }
 
   const browserHandlers = {
-    START_SESSION(socket, device, { requestId }) {
+    async START_SESSION(socket, device, { requestId }) {
+      const isOwner = (await store.ownerOf(device.id)) === socket.user.id;
+      if (!isOwner || !device.subscribers.has(socket)) return refuse(socket, "NOT_PAIRED");
       if (device.requestId === requestId) return; // a repeat of the same request
       const refusal =
         !device.socket ? "DEVICE_OFFLINE"
@@ -227,7 +297,9 @@ export function attachWebSocketServer(httpServer, options = {}) {
       const sessionId = randomUUID();
       device.state = "starting";
       device.requestId = requestId;
-      device.recording = new Recording({ sessionId, deviceId: device.id, source: device.source });
+      device.recording = new Recording({
+        sessionId, deviceId: device.id, userId: socket.user.id, source: device.source,
+      });
       setTimer(device, startTimeoutMs, () => cancelStart(device, "START_TIMEOUT"));
       send(device.socket, { type: "START_SESSION", deviceId: device.id, sessionId });
       broadcastStatus(device);
@@ -235,8 +307,9 @@ export function attachWebSocketServer(httpServer, options = {}) {
 
     STOP_SESSION(socket, device, { sessionId }) {
       if (device.recording?.sessionId !== sessionId) {
-        if (device.lastSummary?.sessionId === sessionId) {
-          send(socket, { type: "SESSION_SUMMARY", summary: device.lastSummary });
+        const result = resultFor(device, socket.user.id);
+        if (result?.summary.sessionId === sessionId) {
+          send(socket, { type: "SESSION_SUMMARY", ...result });
         } else {
           sendError(socket, "SESSION_NOT_FOUND", { sessionId });
         }
@@ -246,7 +319,8 @@ export function attachWebSocketServer(httpServer, options = {}) {
     },
   };
 
-  function stopRecording(device) {
+  function stopRecording(device, reason = null) {
+    device.stopReason = reason;
     device.state = "stopping";
     setTimer(device, stopTimeoutMs, () => finalize(device, { partial: true, reason: "stop_timeout" }));
     send(device.socket, { type: "STOP_SESSION", deviceId: device.id, sessionId: device.recording.sessionId });
@@ -267,24 +341,41 @@ export function attachWebSocketServer(httpServer, options = {}) {
 
   // --- Connections ---
 
+  function handle(socket, data, isBinary) {
+    const { message, error } = parseMessage(data, isBinary, socket.role);
+    if (error) return sendError(socket, error);
+    if (message.type === "DEVICE_REGISTER") return registerDevice(socket, message);
+    if (message.type === "CLIENT_SUBSCRIBE") {
+      return socket.role ? sendError(socket, "NOT_ALLOWED") : subscribe(socket, message);
+    }
+    if (socket.role === "device") return deviceHandlers[message.type](socket.device, message);
+    if (message.deviceId !== socket.device.id) return sendError(socket, "NOT_ALLOWED");
+    return browserHandlers[message.type](socket, socket.device, message);
+  }
+
   wss.on("connection", (socket) => {
-    Object.assign(socket, { role: null, device: null, alive: true });
+    Object.assign(socket, { role: null, device: null, user: null, alive: true });
+    socket.helloTimer = setTimeout(() => socket.close(1008, "No login"), helloTimeoutMs);
+    // Some steps wait for the database, so handle one message at a time.
+    let queue = Promise.resolve();
+    const enqueue = (work) => {
+      queue = queue.then(work).catch((error) => {
+        console.error(`WebSocket message failed: ${error.stack}`);
+        sendError(socket, "SERVER_ERROR");
+      });
+    };
     socket.on("pong", () => { socket.alive = true; });
     socket.on("error", (error) => console.warn(`WebSocket error: ${error.code ?? error.message}`));
-
     socket.on("message", (data, isBinary) => {
-      const { message, error } = parseMessage(data, isBinary, socket.role);
-      if (error) return sendError(socket, error);
-      if (message.type === "DEVICE_REGISTER") return registerDevice(socket, message);
-      if (message.type === "CLIENT_SUBSCRIBE") return subscribe(socket, message);
-      if (socket.role === "device") return deviceHandlers[message.type](socket.device, message);
-      if (message.deviceId !== socket.device.id) return sendError(socket, "NOT_ALLOWED");
-      browserHandlers[message.type](socket, socket.device, message);
+      enqueue(() => (socket.readyState === WebSocket.OPEN || socket.role === "device" ? handle(socket, data, isBinary) : null));
     });
-
     socket.on("close", () => {
-      if (socket.role === "device") deviceClosed(socket.device);
-      if (socket.role === "browser") browserClosed(socket, socket.device);
+      clearTimeout(socket.helloTimer);
+      clearTimeout(socket.expiryTimer);
+      enqueue(() => {
+        if (socket.role === "device") deviceClosed(socket.device);
+        if (socket.role === "browser") browserClosed(socket, socket.device);
+      });
     });
   });
 
@@ -305,5 +396,39 @@ export function attachWebSocketServer(httpServer, options = {}) {
     for (const device of devices.values()) clearTimeout(device.timer);
   });
 
-  return wss;
+  return {
+    close: () => wss.close(),
+
+    isBusy: (deviceId) => (devices.get(deviceId)?.state ?? "idle") !== "idle",
+
+    /** Call after a belt is unlinked. Its former owner stops receiving at once. */
+    revoke(deviceId) {
+      const device = devices.get(deviceId);
+      if (!device) return;
+      for (const socket of [...device.subscribers]) {
+        refuse(socket, "NOT_PAIRED");
+        browserClosed(socket, device);
+      }
+    },
+
+    /** Call after a password reset. */
+    disconnectUser(userId) {
+      for (const socket of wss.clients) {
+        if (socket.user?.id === userId) refuse(socket, "LOGIN_REQUIRED");
+      }
+    },
+
+    /** Returns the report id, or null when this user has no such recording. */
+    async retrySave(userId, sessionId) {
+      return unsaved.get(sessionId)?.userId === userId ? save(sessionId) : null;
+    },
+  };
+}
+
+function isSameHost(origin, req) {
+  try {
+    return new URL(origin).host === req.headers.host;
+  } catch {
+    return false;
+  }
 }

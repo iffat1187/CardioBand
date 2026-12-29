@@ -1,27 +1,54 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import { afterEach, beforeEach, test } from "node:test";
 import { WebSocket } from "ws";
-import { createCardioBandServer } from "../app.js";
+import { attachWebSocketServer } from "../websocket/wsServer.js";
 
 const deviceId = "CB-10001";
+const deviceKey = "belt-key";
 let server;
+let hub;
+let store;
 let url;
 let sockets;
 
+// Stands in for the database. The api tests use the real one.
+function fakeStore() {
+  const owners = new Map([[deviceId, 1], ["CB-10002", 2]]);
+  return {
+    owners,
+    saved: [],
+    failSaves: false,
+    verifyKey: async (id, key) => owners.has(id) && key === deviceKey,
+    ownerOf: async (id) => owners.get(id) ?? null,
+    authenticate: async (token) => {
+      const id = Number(/^user-(\d)$/.exec(token)?.[1]);
+      return id ? { id, expiresAt: Date.now() + (store.loginMs ?? 60_000) } : null;
+    },
+    async saveReport(recording) {
+      if (this.failSaves) throw new Error("test: database is down");
+      this.saved.push(recording);
+      return this.saved.length;
+    },
+  };
+}
+
 beforeEach(async () => {
   sockets = [];
-  server = createCardioBandServer({ startTimeoutMs: 80, stopTimeoutMs: 80 });
-  server.httpServer.listen(0, "127.0.0.1");
-  await once(server.httpServer, "listening");
-  url = `ws://127.0.0.1:${server.httpServer.address().port}`;
+  store = fakeStore();
+  server = createServer();
+  hub = attachWebSocketServer(server, { store, startTimeoutMs: 80, stopTimeoutMs: 80, helloTimeoutMs: 200, maxRecordingMs: 100 });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  url = `ws://127.0.0.1:${server.address().port}`;
 });
 
 afterEach(async () => {
   for (const { socket } of sockets) socket.terminate();
-  server.wss.close();
-  server.httpServer.close();
-  await once(server.httpServer, "close");
+  hub.close();
+  server.close();
+  await once(server, "close");
 });
 
 // A connection that keeps every message, so that a test can wait for one.
@@ -61,16 +88,16 @@ async function connect(options) {
   return peer;
 }
 
-async function belt({ leadOff = false } = {}) {
+async function belt({ leadOff = false, id = deviceId } = {}) {
   const peer = await connect();
-  peer.send({ type: "DEVICE_REGISTER", deviceId, source: "simulated", leadOff });
+  peer.send({ type: "DEVICE_REGISTER", deviceId: id, deviceKey, source: "simulated", leadOff });
   await peer.next("DEVICE_REGISTERED");
   return peer;
 }
 
-async function browser() {
+async function browser({ token = "user-1", id = deviceId } = {}) {
   const peer = await connect();
-  peer.send({ type: "CLIENT_SUBSCRIBE", deviceId });
+  peer.send({ type: "CLIENT_SUBSCRIBE", deviceId: id, token });
   peer.first = await peer.next("DEVICE_STATUS");
   return peer;
 }
@@ -102,12 +129,16 @@ test("records, stops and gives the same summary when End is repeated", async () 
   await device.next("STOP_SESSION");
   ecg(device, sessionId, 1); // the final batch still counts
   device.send({ type: "SESSION_STOPPED", sessionId, lastSeq: 1 });
-  const { summary } = await web.next("SESSION_SUMMARY");
+  const { summary, saveState } = await web.next("SESSION_SUMMARY");
+  assert.equal(saveState, "saving");
+  assert.deepEqual(await web.next("REPORT_READY"), { type: "REPORT_READY", sessionId, reportId: 1 });
   assert.equal(summary.durationMs, 40);
   assert.equal(summary.partial, false);
   assert.equal(summary.source, "simulated");
   stop(web, sessionId);
-  assert.deepEqual((await web.next("SESSION_SUMMARY")).summary, summary);
+  assert.deepEqual(await web.next("SESSION_SUMMARY"), { type: "SESSION_SUMMARY", summary, saveState: "saved", reportId: 1 });
+  assert.equal(store.saved.length, 1);
+  assert.equal(store.saved[0].userId, 1);
   assert.ok(!device.messages.some((m) => m.type === "STOP_SESSION"));
 });
 
@@ -207,8 +238,8 @@ test("a browser that disconnects stops the belt and finds the partial result", a
   await device.next("STOP_SESSION");
   const again = await browser();
   assert.equal(again.first.state, "idle");
-  assert.equal(again.first.lastSummary.sessionId, sessionId);
-  assert.equal(again.first.lastSummary.reason, "browser_disconnected");
+  assert.equal(again.first.lastResult.summary.sessionId, sessionId);
+  assert.equal(again.first.lastResult.summary.reason, "browser_disconnected");
 });
 
 test("a belt that never confirms End leaves a partial summary", async () => {
@@ -220,11 +251,15 @@ test("a belt that never confirms End leaves a partial summary", async () => {
   assert.equal((await web.next("SESSION_SUMMARY")).summary.reason, "stop_timeout");
 });
 
-test("refuses a second belt with the same ID and an unknown belt", async () => {
+test("refuses a second belt with the same ID, an unknown belt and a wrong key", async () => {
   await belt();
-  for (const [id, code] of [[deviceId, "DEVICE_ALREADY_CONNECTED"], ["CB-99999", "UNKNOWN_DEVICE"]]) {
+  for (const [id, key, code] of [
+    [deviceId, deviceKey, "DEVICE_ALREADY_CONNECTED"],
+    ["CB-99999", deviceKey, "DEVICE_REFUSED"],
+    ["CB-10002", "wrong", "DEVICE_REFUSED"],
+  ]) {
     const other = await connect();
-    other.send({ type: "DEVICE_REGISTER", deviceId: id, source: "simulated", leadOff: false });
+    other.send({ type: "DEVICE_REGISTER", deviceId: id, deviceKey: key, source: "belt", leadOff: false });
     assert.equal((await other.next("ERROR")).code, code);
     await once(other.socket, "close");
   }
@@ -255,4 +290,77 @@ test("refuses web pages from other sites and oversized messages", async () => {
   local.send("x".repeat(20000));
   const [code] = await once(local.socket, "close");
   assert.equal(code, 1009);
+});
+
+test("one user cannot subscribe to, start or stop another user's belt", async () => {
+  const device = await belt();
+  const web = await browser();
+  const other = await connect();
+  other.send({ type: "CLIENT_SUBSCRIBE", deviceId, token: "user-2" });
+  assert.equal((await other.next("ERROR")).code, "NOT_PAIRED");
+  await once(other.socket, "close");
+
+  const sessionId = await startRecording(web, device);
+  const neighbour = await browser({ token: "user-2", id: "CB-10002" });
+  start(neighbour, "r9");
+  assert.equal((await neighbour.next("ERROR")).code, "NOT_ALLOWED");
+  stop(neighbour, sessionId);
+  assert.equal((await neighbour.next("ERROR")).code, "NOT_ALLOWED");
+  ecg(device, sessionId, 0);
+  await web.next("ECG_DATA");
+  assert.deepEqual(neighbour.messages, []);
+});
+
+test("refuses a bad login, an expired one and a silent connection", async () => {
+  const bad = await connect();
+  bad.send({ type: "CLIENT_SUBSCRIBE", deviceId, token: "nonsense" });
+  assert.equal((await bad.next("ERROR")).code, "LOGIN_REQUIRED");
+  store.loginMs = 50;
+  const brief = await browser();
+  assert.equal((await brief.next("ERROR")).code, "LOGIN_REQUIRED");
+  const silent = await connect();
+  await once(silent.socket, "close");
+});
+
+test("a new owner does not see the former owner's last recording", async () => {
+  const device = await belt();
+  const web = await browser();
+  const sessionId = await startRecording(web, device);
+  ecg(device, sessionId, 0);
+  await web.next("ECG_DATA");
+  store.owners.set(deviceId, 2);
+  hub.revoke(deviceId);
+  assert.equal((await web.next("ERROR")).code, "NOT_PAIRED");
+  await once(web.socket, "close");
+  assert.equal(store.saved[0].userId, 1); // kept for the former owner
+  const next = await browser({ token: "user-2" });
+  assert.deepEqual([next.first.state, next.first.lastResult], ["idle", null]);
+});
+
+test("a failed save is reported and can be retried by its owner only", async () => {
+  const device = await belt();
+  const web = await browser();
+  store.failSaves = true;
+  const sessionId = await startRecording(web, device);
+  ecg(device, sessionId, 0);
+  await web.next("ECG_DATA");
+  stop(web, sessionId);
+  device.send({ type: "SESSION_STOPPED", sessionId, lastSeq: 0 });
+  assert.deepEqual((await web.next("ERROR")).code, "SAVE_FAILED");
+  await assert.rejects(hub.retrySave(1, sessionId));
+  store.failSaves = false;
+  assert.equal(await hub.retrySave(2, sessionId), null);
+  assert.equal(await hub.retrySave(1, sessionId), 1);
+  assert.equal((await web.next("REPORT_READY")).reportId, 1);
+});
+
+test("a recording stops by itself at the time limit", async () => {
+  const device = await belt();
+  const web = await browser();
+  const sessionId = await startRecording(web, device);
+  for (let seq = 0; seq < 5; seq++) ecg(device, sessionId, seq);
+  await device.next("STOP_SESSION");
+  device.send({ type: "SESSION_STOPPED", sessionId, lastSeq: 4 });
+  const { summary } = await web.next("SESSION_SUMMARY");
+  assert.deepEqual([summary.partial, summary.reason], [false, "time_limit"]);
 });
