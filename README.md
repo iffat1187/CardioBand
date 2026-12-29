@@ -4,9 +4,30 @@
 
 CardioBand aims to help people capture a short ECG recording when they feel a change in their heartbeat. A user pairs the belt once, starts a session from a phone or computer, watches the waveform and beats per minute (BPM), then saves a report to review or compare later.
 
-> **Project status** — Design and planning. The app, simulator and firmware are planned. Rhythm labels are experimental and intended for wellness tracking only.
+> **Project status** — The simulated demo works on one computer. Accounts, saved reports and firmware are planned. Rhythm labels are experimental and intended for wellness tracking only.
 
-[Project documents](#project-documents) · [Tech stack](#tech-stack) · [Development roadmap](#development-roadmap) · [System architecture](#system-architecture) · [API and WebSocket messages](#api-and-websocket-messages) · [Planned local setup](#planned-local-setup)
+[Run the simulated demo](#run-the-simulated-demo) · [Project documents](#project-documents) · [Tech stack](#tech-stack) · [Development roadmap](#development-roadmap) · [System architecture](#system-architecture) · [API and WebSocket messages](#api-and-websocket-messages) · [Planned local setup](#planned-local-setup)
+
+## Run the simulated demo
+
+You need [Node.js](https://nodejs.org/) 22.12 or newer. Run `npm install` once in the repository root. Then open three terminals there and run one command in each:
+
+```powershell
+npm run dev:server
+npm run dev:simulator
+npm run dev:client
+```
+
+Open <http://127.0.0.1:5173> and press **Start**. In the simulator terminal, press a key to cause a fault:
+
+| Key | Fault |
+| --- | --- |
+| `c` | Loosen the belt. Press `c` again to fix it. |
+| `g` | Lose one second of data |
+| `x` | Drop the belt's connection for five seconds |
+| `q` | Quit |
+
+Run `npm test` for the automated tests. The last recording stays in the server's memory only. The BPM comes from a simple detector that suits the simulated signal, not real ECG data.
 
 ## Project documents
 
@@ -39,16 +60,16 @@ CardioBand aims to help people capture a short ECG recording when they feel a ch
 
 ### Phase 1 — Learn WebSocket basics
 
-- [ ] Connect a React page to a local Node.js `ws` server.
-- [ ] Send a test message and display the server's reply.
-- [ ] Stop the server and verify that the page changes from **Connected** to **Disconnected**.
+- [x] Connect a React page to a local Node.js `ws` server.
+- [x] Send a test message and display the server's reply.
+- [x] Stop the server and verify that the page changes from **Connected** to **Disconnected**.
 
 ### Phase 2 — Build a virtual ESP32
 
-- [ ] Create a Node.js simulator that connects as a device and waits for `START_SESSION`.
-- [ ] Stream synthetic ECG samples and test BPM values. Label the dashboard **Simulated data**.
-- [ ] Draw the trace on Canvas, show the timer and simulate a loose belt.
-- [ ] Run a 30-second recording, press **End** and verify that the stream and timer stop. Start a second session with a clean graph.
+- [x] Create a Node.js simulator that connects as a device and waits for `START_SESSION`.
+- [x] Stream synthetic ECG samples and test BPM values. Label the dashboard **Simulated data**.
+- [x] Draw the trace on Canvas, show the timer and simulate a loose belt.
+- [x] Run a 30-second recording, press **End** and verify that the stream and timer stop. Start a second session with a clean graph.
 
 ### Phase 3 — Build the web application
 
@@ -195,6 +216,17 @@ The browser and device each open a connection to the same server. Authenticate t
 | `ECG_DATA` | Device → server → browser | Send a batch of samples and contact status. The server adds calculated BPM when available |
 | `STOP_SESSION` | Browser → server → device | Stop sampling and let the server finalize and save the report |
 
+The demo also uses these messages:
+
+| Message | Direction | Purpose |
+| --- | --- | --- |
+| `DEVICE_REGISTERED` | Server → device | Confirm that the belt was accepted |
+| `DEVICE_STATUS` | Device → server | Report a change in electrode contact |
+| `SESSION_STARTED` | Device → server → browser | Confirm that recording began. The timer starts here |
+| `SESSION_STOPPED` | Device → server | Confirm the end and give the last sequence number |
+| `SESSION_SUMMARY` | Server → browser | Give the unsaved result. `REPORT_READY` follows in phase 3, once reports are saved |
+| `ERROR` | Server → device or browser | Give a stable code and a safe message |
+
 **Example exchange** — Each line represents one separate JSON message. The middle line is a simulated device packet.
 
 ```jsonl
@@ -261,23 +293,15 @@ cardioband/
 
 ## Planned local setup
 
-These instructions describe the intended project layout once the code is added. For phases 1 and 2, start with the browser, server and simulator on one computer. Use synthetic data only. Add MySQL in phase 3 and the belt in phase 4.
+The simulated demo runs today. See [Run the simulated demo](#run-the-simulated-demo). The later steps describe the intended setup. Use synthetic data only on one computer. Add MySQL in phase 3 and the belt in phase 4.
 
 ### 1. Run the local components
 
-From the repository root, open a separate terminal for each component. The planned `dev` scripts will start each process.
-
-| Component | Directory | Commands |
-| --- | --- | --- |
-| Node.js API and WebSocket server | `server/` | `cd server`, then `npm install` and `npm run dev` |
-| React dashboard | `client/` | `cd client`, then `npm install` and `npm run dev` |
-| Virtual ESP32 | `simulator/` | `cd simulator`, then `npm install` and `npm run dev` |
-
-Use port `5000` for the local server. The dashboard's planned `client/.env` contains only public connection settings.
+Use port `5000` for the local server. The dashboard's optional `client/.env` contains only public connection settings. `VITE_API_URL` is planned for phase 3.
 
 ```env
 VITE_API_URL=http://localhost:5000/api
-VITE_WS_URL=ws://localhost:5000
+VITE_WS_URL=ws://127.0.0.1:5000
 ```
 
 Use the same local WebSocket URL for the simulator. Reserve unencrypted loopback connections for synthetic testing. Use HTTPS and WSS for real recordings and deployed environments.
