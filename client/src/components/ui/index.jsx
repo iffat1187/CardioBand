@@ -1,15 +1,15 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 
-const FOCUS = "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-slate-900";
+const FOCUS = "focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-focus";
 const VARIANTS = {
   primary: "bg-teal-700 text-white hover:bg-teal-800",
-  secondary: "border border-slate-400 bg-white text-slate-800 hover:bg-slate-100",
+  secondary: "border border-control bg-surface text-ink hover:bg-hover",
   danger: "bg-red-700 text-white hover:bg-red-800",
 };
 const buttonClass = (variant, disabled) =>
   `inline-block rounded-lg px-4 py-2 text-center font-semibold ${FOCUS} ${
-    disabled ? "cursor-not-allowed bg-slate-200 text-slate-600" : `cursor-pointer ${VARIANTS[variant]}`
+    disabled ? "cursor-not-allowed bg-disabled text-ink-muted" : `cursor-pointer ${VARIANTS[variant]}`
   }`;
 
 // aria-disabled keeps keyboard focus on a button that stops being usable.
@@ -30,7 +30,7 @@ export function ButtonLink({ variant = "primary", ...props }) {
 }
 
 export const TextLink = (props) => (
-  <Link className={`font-medium text-teal-800 underline underline-offset-2 ${FOCUS}`} {...props} />
+  <Link className={`font-medium text-link underline underline-offset-2 ${FOCUS}`} {...props} />
 );
 
 export function Field({ label, error, hint, type = "text", ...props }) {
@@ -46,7 +46,7 @@ export function Field({ label, error, hint, type = "text", ...props }) {
           type={isPassword && visible ? "text" : type}
           aria-invalid={error ? true : undefined}
           aria-describedby={error || hint ? `${id}-note` : undefined}
-          className={`w-full rounded-lg border bg-white px-3 py-2 ${isPassword ? "pr-16" : ""} ${error ? "border-red-700" : "border-slate-400"} ${FOCUS}`}
+          className={`w-full rounded-lg border bg-surface px-3 py-2 ${isPassword ? "pr-16" : ""} ${error ? "border-error-line" : "border-control"} ${FOCUS}`}
           {...props}
         />
         {isPassword && (
@@ -54,24 +54,24 @@ export function Field({ label, error, hint, type = "text", ...props }) {
             type="button"
             aria-label={visible ? "Hide password" : "Show password"}
             onClick={() => setVisible(!visible)}
-            className={`absolute inset-y-0 right-0 cursor-pointer rounded-lg px-3 text-sm font-medium text-slate-700 ${FOCUS}`}
+            className={`absolute inset-y-0 right-0 cursor-pointer rounded-lg px-3 text-sm font-medium text-ink-soft ${FOCUS}`}
           >
             {visible ? "Hide" : "Show"}
           </button>
         )}
       </div>
       {(error || hint) && (
-        <p id={`${id}-note`} className={`mt-1 text-sm ${error ? "text-red-800" : "text-slate-600"}`}>{error || hint}</p>
+        <p id={`${id}-note`} className={`mt-1 text-sm ${error ? "text-danger" : "text-ink-muted"}`}>{error || hint}</p>
       )}
     </div>
   );
 }
 
 const NOTES = {
-  error: { icon: "!", className: "border-red-700 bg-red-50 text-red-950", role: "alert" },
-  warning: { icon: "!", className: "border-amber-600 bg-amber-50 text-amber-950", role: "status" },
-  busy: { icon: "…", className: "border-slate-400 bg-slate-100 text-slate-800", role: "status" },
-  ok: { icon: "✓", className: "border-teal-700 bg-teal-50 text-teal-900", role: "status" },
+  error: { icon: "!", className: "border-error-line bg-error-fill text-error-ink", role: "alert" },
+  warning: { icon: "!", className: "border-warning-line bg-warning-fill text-warning-ink", role: "status" },
+  busy: { icon: "…", className: "border-control bg-busy-fill text-ink", role: "status" },
+  ok: { icon: "✓", className: "border-ok-line bg-ok-fill text-ok-ink", role: "status" },
 };
 
 export function Note({ tone = "ok", children, action, ...props }) {
@@ -88,7 +88,7 @@ export function Note({ tone = "ok", children, action, ...props }) {
 }
 
 export function Card({ children, className = "", ...props }) {
-  return <section className={`rounded-lg border border-slate-200 bg-white p-5 ${className}`} {...props}>{children}</section>;
+  return <section className={`rounded-lg border border-line bg-surface p-5 ${className}`} {...props}>{children}</section>;
 }
 
 /** A confirmation dialog. It is open while it is rendered. */
@@ -122,7 +122,7 @@ export function ConfirmDialog({ title, children, confirmLabel, onConfirm, onCanc
         event.preventDefault();
         if (!busy) onCancel();
       }}
-      className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-lg bg-white p-6 text-slate-800 backdrop:bg-slate-900/50"
+      className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-lg border border-line bg-surface p-6 text-ink backdrop:bg-slate-900/50"
     >
       <h2 id={id} className="text-lg font-semibold">{title}</h2>
       <div className="mt-2 space-y-2">{children}</div>

@@ -35,6 +35,8 @@ Open <http://127.0.0.1:5173>, create an account, and link belt `CB-10001` with t
 | `x` | Drop the belt's connection for five seconds |
 | `q` | Quit |
 
+The dashboard follows your device's light or dark setting. The **Dark mode** / **Light mode** button in the menu changes it for that browser.
+
 Password reset links appear in the server's terminal until you fill in the `SMTP_` settings in `server/.env`.
 
 | Command | What it does |

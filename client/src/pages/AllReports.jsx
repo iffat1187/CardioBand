@@ -44,13 +44,13 @@ export default function AllReports() {
         <Card><p>You have no reports yet. <TextLink to="/">Make a recording</TextLink></p></Card>
       ) : (
         <>
-          <p className="text-slate-600">
+          <p className="text-ink-muted">
             {data.total} {data.total === 1 ? "report" : "reports"}, {sort} first. Select two or more to compare them.
           </p>
           {/* A table on wide screens. Each row becomes a card on narrow ones. */}
           <table className="block w-full md:table">
             <thead className="sr-only md:not-sr-only md:table-header-group">
-              <tr className="border-b border-slate-300 text-left text-sm text-slate-600">
+              <tr className="border-b border-line-strong text-left text-sm text-ink-muted">
                 {["Select", "Date", "Duration", "Average BPM", "Usable signal", "Status", "Source", "Actions"].map((name) => (
                   <th key={name} scope="col" className="py-2 pr-4 font-medium">{name}</th>
                 ))}
@@ -61,7 +61,7 @@ export default function AllReports() {
                 const date = formatDate(report.startedAt);
                 const checked = selected.includes(report.id);
                 return (
-                  <tr key={report.id} className="grid grid-cols-2 gap-2 rounded-lg border border-slate-200 bg-white p-4 md:table-row md:border-b md:bg-transparent">
+                  <tr key={report.id} className="grid grid-cols-2 gap-2 rounded-lg border border-line bg-surface p-4 md:table-row md:border-b md:bg-transparent">
                     <td className="order-last md:py-3 md:pr-4">
                       <label className="flex items-center gap-2">
                         <input
@@ -70,7 +70,7 @@ export default function AllReports() {
                           disabled={!checked && selected.length >= MAX_COMPARED}
                           onChange={() => toggle(report.id)}
                           aria-label={`Select the recording of ${date}`}
-                          className="size-5 accent-teal-700"
+                          className="size-5 accent-check"
                         />
                         <span className="md:hidden">Compare</span>
                       </label>
@@ -82,7 +82,7 @@ export default function AllReports() {
                     <Cell label="Status">{formatStatus(report)}</Cell>
                     <Cell label="Source">{formatSource(report.source)}</Cell>
                     <td className="order-last">
-                      <button type="button" onClick={() => setDeleting(report)} aria-label={`Delete the recording of ${date}`} className="cursor-pointer font-medium text-red-800 underline underline-offset-2 focus-visible:outline-3 focus-visible:outline-offset-2">
+                      <button type="button" onClick={() => setDeleting(report)} aria-label={`Delete the recording of ${date}`} className="cursor-pointer font-medium text-danger underline underline-offset-2 focus-visible:outline-3 focus-visible:outline-offset-2">
                         Delete
                       </button>
                     </td>
@@ -99,7 +99,7 @@ export default function AllReports() {
             </nav>
           )}
           {selected.length > 0 && (
-            <div className="sticky bottom-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-300 bg-white p-4 shadow-lg">
+            <div className="sticky bottom-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-strong bg-surface p-4 shadow-lg">
               <p role="status">{selected.length} selected{selected.length === 1 ? ". Select one more to compare." : selected.length === MAX_COMPARED ? ", the most you can compare." : ""}</p>
               <div className="flex gap-3">
                 <Button variant="secondary" onClick={() => setSelected([])}>Clear</Button>
@@ -127,7 +127,7 @@ export default function AllReports() {
 function Cell({ label, children }) {
   return (
     <td className="tabular-nums md:pr-4">
-      <span className="block text-sm text-slate-600 md:hidden">{label}</span>
+      <span className="block text-sm text-ink-muted md:hidden">{label}</span>
       {children}
     </td>
   );

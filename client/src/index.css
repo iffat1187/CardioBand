@@ -1,5 +1,59 @@
 @import "tailwindcss";
 
+/* Every color that differs between the light and dark looks. light-dark() follows color-scheme below. */
+@theme static {
+  --color-page: light-dark(var(--color-stone-50), #0a101d);
+  --color-surface: light-dark(#fff, #131c2e);
+  --color-hover: light-dark(var(--color-slate-100), var(--color-slate-800));
+  --color-disabled: light-dark(var(--color-slate-200), var(--color-slate-800));
+
+  --color-ink: light-dark(var(--color-slate-800), var(--color-slate-200));
+  --color-ink-soft: light-dark(var(--color-slate-700), var(--color-slate-300));
+  --color-ink-muted: light-dark(var(--color-slate-600), var(--color-slate-400));
+  --color-link: light-dark(var(--color-teal-800), var(--color-teal-300));
+  --color-danger: light-dark(var(--color-red-800), var(--color-red-300));
+  --color-focus: light-dark(var(--color-slate-900), var(--color-slate-100));
+
+  --color-line: light-dark(var(--color-slate-200), #263247);
+  --color-line-strong: light-dark(var(--color-slate-300), var(--color-slate-600));
+  --color-control: light-dark(var(--color-slate-400), var(--color-slate-500));
+  --color-check: light-dark(var(--color-teal-700), var(--color-teal-400));
+
+  --color-badge: light-dark(var(--color-slate-800), var(--color-slate-200));
+  --color-badge-ink: light-dark(#fff, var(--color-slate-900));
+
+  --color-error-line: light-dark(var(--color-red-700), var(--color-red-400));
+  --color-error-fill: light-dark(var(--color-red-50), #3a1519);
+  --color-error-ink: light-dark(var(--color-red-950), var(--color-red-100));
+  --color-warning-line: light-dark(var(--color-amber-600), var(--color-amber-400));
+  --color-warning-fill: light-dark(var(--color-amber-50), #33240b);
+  --color-warning-ink: light-dark(var(--color-amber-950), var(--color-amber-100));
+  --color-busy-fill: light-dark(var(--color-slate-100), var(--color-slate-800));
+  --color-ok-line: light-dark(var(--color-teal-700), var(--color-teal-400));
+  --color-ok-fill: light-dark(var(--color-teal-50), #0c2b2d);
+  --color-ok-ink: light-dark(var(--color-teal-900), var(--color-teal-100));
+
+  --color-chart-range: light-dark(#99d5cd, #0f766e);
+  --color-chart-average: light-dark(#0f766e, #5eead4);
+}
+
+/* Follows the device until the person picks a look, which sets data-theme (services/theme.js). */
+:root {
+  color-scheme: light dark;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+@media print {
+  :root,
+  :root[data-theme] {
+    color-scheme: light;
+  }
+}
+
 body {
-  @apply bg-stone-50 text-slate-800 antialiased;
+  @apply bg-page text-ink antialiased;
 }

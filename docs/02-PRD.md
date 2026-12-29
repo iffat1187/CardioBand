@@ -79,7 +79,7 @@ A saved recording must remain understandable after the dashboard closes. Use the
 
 ### Visual and accessibility standard
 
-Use off-white surfaces, deep slate text and a teal waveform on a dark grid. Pair all statuses with words and icons. Use tabular digits for BPM and elapsed time. Provide keyboard focus, accessible controls and a text summary of the graph. Announce changes in state without reading every sample aloud.
+Use off-white surfaces, deep slate text and a teal waveform on a dark grid. Offer a dark look with the same layout, following the device until the person picks one. Pair all statuses with words and icons. Use tabular digits for BPM and elapsed time. Provide keyboard focus, accessible controls and a text summary of the graph. Announce changes in state without reading every sample aloud.
 
 Display this message in the app and exports. “For informational and wellness tracking only. CardioBand does not provide a medical diagnosis.”
 

@@ -16,8 +16,8 @@ export default function BeltSettings() {
       <h1 className="text-2xl font-semibold">Your belt</h1>
       <Card className="space-y-4">
         <dl className="space-y-3">
-          <div><dt className="text-sm text-slate-600">Belt ID</dt><dd className="font-medium">{device.deviceId}</dd></div>
-          <div><dt className="text-sm text-slate-600">Linked</dt><dd className="font-medium">{formatDate(device.activatedAt)}</dd></div>
+          <div><dt className="text-sm text-ink-muted">Belt ID</dt><dd className="font-medium">{device.deviceId}</dd></div>
+          <div><dt className="text-sm text-ink-muted">Linked</dt><dd className="font-medium">{formatDate(device.activatedAt)}</dd></div>
         </dl>
         <Button variant="secondary" onClick={() => setAsking(true)}>Replace or unlink this belt</Button>
       </Card>

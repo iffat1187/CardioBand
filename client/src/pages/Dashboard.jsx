@@ -12,7 +12,7 @@ import { useBelt } from "../services/useBelt.js";
 function Status({ label, value }) {
   return (
     <div className="flex gap-2">
-      <dt className="text-slate-600">{label}</dt>
+      <dt className="text-ink-muted">{label}</dt>
       <dd className="font-medium">{value}</dd>
     </div>
   );
@@ -62,13 +62,13 @@ function Recorder({ deviceId }) {
           <Button variant="secondary" disabled={!canEnd(state)} onClick={() => end(state.sessionId)} className="px-8 py-3">End</Button>
         </div>
         <div>
-          <p className="text-sm text-slate-600">Elapsed time</p>
+          <p className="text-sm text-ink-muted">Elapsed time</p>
           <p className="text-3xl font-semibold" data-testid="timer">
             <SessionTimer startedAt={state.startedAt} elapsedMs={state.elapsedMs} />
           </p>
         </div>
         <div>
-          <p className="text-sm text-slate-600">BPM</p>
+          <p className="text-sm text-ink-muted">BPM</p>
           <p className="text-5xl font-semibold tabular-nums" data-testid="bpm">
             {state.bpm === null ? <span aria-label="Not available">—</span> : Math.round(state.bpm)}
           </p>

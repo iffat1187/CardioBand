@@ -21,7 +21,7 @@ export default function TraceStrip({ report }) {
     <figure className="space-y-2">
       {rows.slice(page * PAGE, (page + 1) * PAGE).map((row) => (
         <div key={row.startMs} className="flex items-center gap-3">
-          <span className="w-16 shrink-0 text-xs tabular-nums text-slate-600">{formatElapsed(row.startMs)}</span>
+          <span className="w-16 shrink-0 text-xs tabular-nums text-ink-muted">{formatElapsed(row.startMs)}</span>
           <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} preserveAspectRatio="none" className="h-24 w-full rounded bg-slate-900" role="img" aria-label={`ECG trace from ${row.startMs / 1000} to ${row.endMs / 1000} seconds${row.gaps.length ? ", with gaps" : ""}`}>
             {Array.from({ length: 9 }, (_, i) => (
               <line key={i} x1={(i + 1) * 100} x2={(i + 1) * 100} y1="0" y2={HEIGHT} stroke="#334155" vectorEffect="non-scaling-stroke" />
@@ -35,7 +35,7 @@ export default function TraceStrip({ report }) {
           </svg>
         </div>
       ))}
-      <figcaption className="flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
+      <figcaption className="flex flex-wrap items-center justify-between gap-3 text-sm text-ink-muted">
         <span>10 seconds in each row, lines 1 second apart. Shaded: no usable signal.</span>
         {pages > 1 && (
           <span className="flex items-center gap-3">
