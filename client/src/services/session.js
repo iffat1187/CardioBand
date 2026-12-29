@@ -10,7 +10,7 @@ export const initialState = {
   startedAt: null, // on the `now` clock
   elapsedMs: 0, // shown while the timer is not running
   bpm: null,
-  summary: null,
+  result: null, // { summary, reportId, saveState: saving | saved | failed }
   notice: null,
 };
 
@@ -34,6 +34,12 @@ export function reducer(state, action) {
         bpm: null,
         phase: isActive(state.phase) ? "interrupted" : state.phase === "starting" ? "idle" : state.phase,
       };
+    case "saveRequested":
+      return withSave(state, action.sessionId, { saveState: "saving" });
+    case "saved":
+      return withSave(state, action.sessionId, { reportId: action.reportId, saveState: "saved" });
+    case "saveFailed":
+      return withSave(state, action.sessionId, { saveState: "failed" });
     case "startRequested":
       return { ...state, phase: "starting", notice: null };
     case "endRequested":
@@ -52,16 +58,27 @@ function onMessage(state, message, now) {
     case "DEVICE_STATUS":
       return onStatus(state, message, now);
     case "SESSION_SUMMARY":
-      return { ...state, ...finished(message.summary), phase: "idle" };
+      return { ...state, ...finished(message), phase: "idle" };
+    case "REPORT_READY":
+      return withSave(state, message.sessionId, { reportId: message.reportId, saveState: "saved" });
     case "ERROR":
+      if (message.code === "SAVE_FAILED") return withSave(state, message.sessionId, { saveState: "failed" });
       return { ...state, notice: message.message };
     default:
       return state;
   }
 }
 
-function finished(summary) {
-  return { summary, sessionId: null, startedAt: null, elapsedMs: summary.durationMs, bpm: null, notice: null };
+function finished({ summary, reportId, saveState }) {
+  return {
+    result: { summary, reportId, saveState },
+    sessionId: null, startedAt: null, elapsedMs: summary.durationMs, bpm: null, notice: null,
+  };
+}
+
+function withSave(state, sessionId, change) {
+  if (state.result?.summary.sessionId !== sessionId) return state;
+  return { ...state, result: { ...state.result, ...change } };
 }
 
 function onStatus(state, message, now) {
@@ -76,7 +93,7 @@ function onStatus(state, message, now) {
 
   if (message.state === "recording") {
     if (state.sessionId !== message.sessionId) {
-      Object.assign(next, { sessionId: message.sessionId, summary: null, notice: null, bpm: null });
+      Object.assign(next, { sessionId: message.sessionId, result: null, notice: null, bpm: null });
       next.startedAt = now - message.elapsedMs;
     } else if (state.phase === "stopping") {
       next.phase = "stopping"; // sent before the server saw End
@@ -89,13 +106,14 @@ function onStatus(state, message, now) {
     Object.assign(next, freezeTimer(next, now), { sessionId: null, bpm: null });
   }
 
-  // Only the reply to a new subscription carries lastSummary.
-  if (message.lastSummary !== undefined && message.state === "idle") {
+  // Only the reply to a new subscription carries lastResult.
+  const { lastResult } = message;
+  if (lastResult !== undefined && message.state === "idle") {
     if (state.phase !== "interrupted") {
-      next.summary = message.lastSummary;
-      if (message.lastSummary) next.elapsedMs = message.lastSummary.durationMs;
-    } else if (message.lastSummary?.sessionId === state.sessionId) {
-      Object.assign(next, finished(message.lastSummary));
+      next.result = lastResult;
+      if (lastResult) next.elapsedMs = lastResult.summary.durationMs;
+    } else if (lastResult?.summary.sessionId === state.sessionId) {
+      Object.assign(next, finished(lastResult));
     } else {
       next.notice = "The interrupted recording could not be recovered.";
     }

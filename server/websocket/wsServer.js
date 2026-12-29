@@ -67,9 +67,10 @@ export function attachWebSocketServer(httpServer, options) {
   const wss = new WebSocketServer({
     server: httpServer,
     maxPayload: 16 * 1024,
-    // Belts send no Origin header. Browsers always do.
+    // Browsers always send their page's Origin. Belts send none, or "file://" from
+    // the ArduinoWebSockets library, which no browser sends.
     verifyClient: ({ origin, req }) =>
-      !origin || LOCAL_ORIGIN.test(origin) || allowedOrigins.includes(origin) || isSameHost(origin, req),
+      !origin || origin === "file://" || LOCAL_ORIGIN.test(origin) || allowedOrigins.includes(origin) || isSameHost(origin, req),
   });
 
   function send(socket, message) {

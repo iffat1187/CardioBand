@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useReducer, useRef } from "react";
+import { api } from "./api.js";
 import { EcgBuffer } from "./ecgBuffer.js";
 import { initialState, reducer } from "./session.js";
 import { connectToBelt } from "./websocket.js";
 
-const URL = import.meta.env.VITE_WS_URL ?? "ws://127.0.0.1:5000";
+const url = () => `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
 
-export function useBelt(deviceId) {
+/** onRefused(code) is called when the server will not accept this login or belt. */
+export function useBelt({ deviceId, token, onRefused }) {
   const [state, dispatch] = useReducer(reducer, initialState);
   const connection = useRef(null);
   const buffer = useRef(null);
@@ -17,8 +19,9 @@ export function useBelt(deviceId) {
     let lastBpm = null;
 
     connection.current = connectToBelt({
-      url: URL,
+      url: url(),
       deviceId,
+      token,
       onOpen: () => act({ type: "opened" }),
       onClose: () => act({ type: "closed" }),
       onMessage(message) {
@@ -38,11 +41,16 @@ export function useBelt(deviceId) {
           lastBpm = null;
           buffer.current.clear();
         }
+        if (message.type === "ERROR" && (message.code === "LOGIN_REQUIRED" || message.code === "NOT_PAIRED")) {
+          connection.current.close();
+          onRefused(message.code);
+          return;
+        }
         act({ type: "message", message });
       },
     });
     return () => connection.current.close();
-  }, [deviceId]);
+  }, [deviceId, token, onRefused]);
 
   const start = useCallback(() => {
     dispatch({ type: "startRequested" });
@@ -54,7 +62,17 @@ export function useBelt(deviceId) {
     connection.current.send({ type: "STOP_SESSION", sessionId });
   }, []);
 
+  const retrySave = useCallback(async (sessionId) => {
+    dispatch({ type: "saveRequested", sessionId });
+    try {
+      const { reportId } = await api("POST", "/reports", { sessionId });
+      dispatch({ type: "saved", sessionId, reportId });
+    } catch {
+      dispatch({ type: "saveFailed", sessionId });
+    }
+  }, []);
+
   const retry = useCallback(() => connection.current.retryNow(), []);
 
-  return { state, buffer, start, end, retry };
+  return { state, buffer, start, end, retry, retrySave };
 }

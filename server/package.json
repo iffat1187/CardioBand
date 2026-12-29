@@ -8,7 +8,8 @@
     "test": "node --test",
     "start": "node server.js",
     "setup": "node scripts/setup.js",
-    "belt": "node scripts/belt.js"
+    "belt": "node scripts/belt.js",
+    "evaluate": "node scripts/evaluate.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

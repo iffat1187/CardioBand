@@ -286,6 +286,8 @@ test("refuses malformed, unknown and out-of-role messages", async () => {
 
 test("refuses web pages from other sites and oversized messages", async () => {
   await assert.rejects(connect({ origin: "https://example.com" }), /401/);
+  await assert.rejects(connect({ origin: "null" }), /401/); // a web page opened from disk
+  await connect({ origin: "file://" }); // the ESP32's WebSocket library
   const local = await connect({ origin: "http://localhost:5173" });
   local.send("x".repeat(20000));
   const [code] = await once(local.socket, "close");

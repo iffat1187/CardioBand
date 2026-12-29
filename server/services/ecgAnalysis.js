@@ -7,9 +7,12 @@ const LEARN_MS = 2000; // a continuous stretch needs this long before it gives b
 const INTEGRATE_MS = 120;
 const LOOKBACK_MS = 200;
 const REFRACTORY_MS = 240; // 250 BPM
-const T_WAVE_MS = 360;
+const T_WAVE_MS = 480;
+const T_WAVE_SLOPE = 0.6; // relative to the beat before it
+const THRESHOLD = 0.25; // between the noise and signal levels
+const SEARCH_BACK = 1.6; // times the usual interval
 const MAX_INTERVAL_MS = 2000; // 30 BPM
-const MIN_PEAK = 30; // ADC counts after the band-pass. Below this is noise.
+const MIN_PEAK = 25; // ADC counts after the band-pass. Below this is noise.
 const LIVE_WINDOW = 5;
 
 function biquad(type, frequency, sampleRateHz) {
@@ -44,12 +47,14 @@ class PeakFinder {
     this.history = []; // recent { tMs, band, slope }
     this.lastPeak = null; // { tMs, slope }
     this.best = null;
+    this.intervals = [];
     this.#learn();
   }
 
   #learn() {
     this.learning = [];
     this.best = null;
+    this.rejected = null; // the strongest peak refused since the last beat
   }
 
   add(tMs, value) {
@@ -99,21 +104,40 @@ class PeakFinder {
       this.#judge(this.best);
       this.best = { energy, r: null, slope: 0 };
     }
+    // A beat is overdue. Accept the strongest refused peak if it is not too weak.
+    if (this.rejected && this.lastPeak && this.intervals.length >= 4) {
+      const usual = this.intervals.reduce((a, b) => a + b, 0) / this.intervals.length;
+      if (tMs - this.lastPeak.tMs > SEARCH_BACK * usual) {
+        const late = this.rejected;
+        this.rejected = null;
+        if (late.energy > this.#threshold() / 2) this.#accept(late, 0.25);
+      }
+    }
   }
 
   #judge({ energy, r, slope }) {
     if (!r) return;
     const since = this.lastPeak ? r.tMs - this.lastPeak.tMs : Infinity;
     if (since < REFRACTORY_MS) return;
-    const threshold = this.noiseLevel + 0.25 * (this.signalLevel - this.noiseLevel);
-    const isTWave = since < T_WAVE_MS && slope < this.lastPeak.slope / 2;
-    if (r.band < MIN_PEAK || energy < threshold || isTWave) {
+    const isTWave = since < T_WAVE_MS && slope < T_WAVE_SLOPE * this.lastPeak.slope;
+    if (r.band < MIN_PEAK || isTWave || energy < this.#threshold()) {
       this.noiseLevel += 0.125 * (Math.min(energy, this.signalLevel) - this.noiseLevel);
+      if (r.band >= MIN_PEAK && !isTWave && !(this.rejected?.energy > energy)) this.rejected = { energy, r, slope };
       return;
     }
+    this.#accept({ energy, r, slope }, 0.125);
+  }
+
+  #threshold() {
+    return this.noiseLevel + THRESHOLD * (this.signalLevel - this.noiseLevel);
+  }
+
+  #accept({ energy, r, slope }, weight) {
     // Limit the effect of a single spike.
-    this.signalLevel += 0.125 * (Math.min(energy, 4 * this.signalLevel) - this.signalLevel);
+    this.signalLevel += weight * (Math.min(energy, 4 * this.signalLevel) - this.signalLevel);
+    if (this.lastPeak) this.intervals = [...this.intervals, r.tMs - this.lastPeak.tMs].slice(-8);
     this.lastPeak = { tMs: r.tMs, slope };
+    this.rejected = null;
     this.onPeak(r.tMs);
   }
 }
